@@ -1,0 +1,48 @@
+name: check
+on:
+  push:
+    branches: ['check/**']
+permissions:
+  contents: read
+jobs:
+  all-checks:
+    strategy:
+      fail-fast: false
+      matrix: { python: ["3.8", "3.15"] }
+    runs-on: ubuntu-22.04
+    env: { UV_PYTHON: "${{ matrix.python }}" }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.10.4" }
+      - run: uv sync --all-groups --locked --python ${{ matrix.python }}
+      - run: mv ci-check /tmp/ci-check
+      - run: uv run isort --check-only --diff .
+        if: always()
+      - run: uv run black --check --diff .
+        if: always()
+      - run: uv run mypy .
+        if: always()
+      - run: uv run pytest -q .
+        if: always()
+  more:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.10.4" }
+      - run: uv sync --all-groups --locked
+      - run: uv run python ci-check/breaks.py
+      - if: hashFiles('ci-check/prop.py') != ''
+        run: uv run python ci-check/prop.py
+      - if: hashFiles('ci-check/real.py') != ''
+        run: |
+          curl -sSfLo /tmp/a.zip http://images.cocodataset.org/annotations/annotations_trainval2017.zip && mkdir /tmp/coco && unzip -q /tmp/a.zip -d /tmp/coco
+          uv run python ci-check/real.py /tmp/coco/annotations
+          git checkout 95ba62e -- src && uv run python ci-check/real.py /tmp/coco/annotations
+          git checkout HEAD -- src
+      - run: git checkout 95ba62e -- src && uv run pytest -q --tb=line tests/unit/formats/test_yolov8.py
+        continue-on-error: true
