@@ -1,0 +1,46 @@
+name: check
+on:
+  push:
+    branches: ['check/**']
+permissions:
+  contents: read
+jobs:
+  all-checks:
+    strategy:
+      fail-fast: false
+      matrix: { python: ["3.8", "3.15"] }
+    runs-on: ubuntu-22.04
+    env: { UV_PYTHON: "${{ matrix.python }}" }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.10.4" }
+      - run: uv sync --all-groups --locked --python ${{ matrix.python }}
+      - run: mv ci-check /tmp/ci-check
+      - run: uv run isort --check-only --diff .
+        if: always()
+      - run: uv run black --check --diff .
+        if: always()
+      - run: uv run mypy .
+        if: always()
+      - run: uv run pytest -q .
+        if: always()
+  more:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.10.4" }
+      - run: uv sync --all-groups --locked
+      - run: uv run python ci-check/breaks2.py
+      - run: uv run python ci-check/extra.py new
+      - run: git checkout 95ba62e -- src && uv run python ci-check/extra.py old
+      - if: hashFiles('ci-check/coco.txt') != ''
+        run: |
+          git checkout HEAD -- src
+          curl -sSfLo /tmp/v.zip http://images.cocodataset.org/zips/val2017.zip && mkdir /tmp/v && unzip -q /tmp/v.zip -d /tmp/v
+          uv run python ci-check/jpegs.py /tmp/v
